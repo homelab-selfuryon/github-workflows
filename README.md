@@ -32,10 +32,12 @@ Contracts (names, artifacts, identities, the commands called in each repository)
 
 ## Calling a workflow
 
-A caller grants the permissions the reusable job needs (a reusable workflow can never have more
-than its caller gives it) and passes nothing else: none of these workflows has inputs. They read
-everything from the repository they run in and validate it (app name = repository name, tag is
-a semantic version, digests and names match strict regexes) before it reaches a command or a PR.
+A caller grants the permissions the reusable job needs and passes nothing else.
+
+- A reusable workflow can never have more permissions than its caller gives it.
+- None of these workflows has inputs: they read everything from the repository they run in.
+- They validate what they read before it reaches a command or a PR: the app name equals the
+  repository name, the tag is a semantic version, digests and names match strict regexes.
 
 ```yaml
 # .github/workflows/release.yaml in an app
@@ -53,11 +55,14 @@ jobs:
     uses: homelab-selfuryon/github-workflows/.github/workflows/app-release.yaml@v1.0.0
 ```
 
-Per-workflow permissions are listed at the top of each file. The app repository needs the
-GitHub Environments `staging` and `prod` (deployment rule: tags `v*`), octo-sts trust policies in its
-`.github/chainguard/` (below), and its packages must be public (CUE and Flux read them without
-credentials; `GITHUB_TOKEN` is used where a login is needed). The repository's custom property `kind`
-is `app` (platform-terraform sets it); gitops' trust policies require it.
+Per-workflow permissions are listed at the top of each file. An app repository needs:
+
+- the GitHub Environments `staging` and `prod`, with the deployment rule "tags `v*`";
+- octo-sts trust policies in its `.github/chainguard/` (below);
+- public packages: CUE and Flux read them without credentials (`GITHUB_TOKEN` is used where a login
+  is needed);
+- the custom property `kind` set to `app` (platform-terraform sets it); gitops' trust policies
+  require it.
 
 ## Where the tools come from
 
@@ -112,19 +117,24 @@ The caller of `devenv-update.yaml` (weekly):
 
 ```yaml
 on:
-  schedule: [{ cron: "0 6 * * 1" }]
+  schedule:
+    - cron: "0 6 * * 1"
   workflow_dispatch:
 permissions: {}
 jobs:
   devenv:
-    permissions: { contents: read, id-token: write }
+    permissions:
+      contents: read
+      id-token: write
     uses: homelab-selfuryon/github-workflows/.github/workflows/devenv-update.yaml@v1.0.0
 ```
 
 ## Developing
 
-`devenv shell` (direnv: `.envrc`) gives actionlint, zizmor, shellcheck, cue (v0.18.0 from the
-upstream tarball). `devenv test` runs treefmt, actionlint and zizmor. `devenv.lock` is updated weekly
-by `update.yaml` (this repository calls its own `devenv-update.yaml`). Renovate config is
-`.github/renovate.json`. Release: release-please opens a release PR from Conventional Commits
-(`!` for breaking changes); the tag `v1.x.y` is what callers pin.
+- `devenv shell` (direnv: `.envrc`): actionlint, zizmor, shellcheck, cue (v0.18.0 from the upstream
+  tarball).
+- `devenv test`: treefmt, actionlint, zizmor.
+- `devenv.lock` is updated weekly by `update.yaml` (this repository calls its own
+  `devenv-update.yaml`); the Renovate config is `.github/renovate.json`.
+- Release: release-please opens a release PR from Conventional Commits (`!` for breaking changes);
+  the tag `v1.x.y` is what callers pin.
