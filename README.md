@@ -1,18 +1,21 @@
 # github-workflows
 
 Reusable GitHub Actions workflows of [`homelab-selfuryon`](https://github.com/homelab-selfuryon).
-Every repository in the org calls these instead of writing its own release logic. Checks that only one repository needs (gitops verify, components check) and the publishers Flux verifies live in that repository.
+Every repository in the org calls these instead of writing its own release logic; the callers pin
+them by SHA and Renovate bumps it. Checks that only one repository needs (gitops verify, components
+check) live in that repository.
 
-The signing identity of every _app_ artifact (image, manifests) is one of these workflows
-(`.../github-workflows/.github/workflows/<name>.yaml@<ref>`, source repository and tag in the certificate).
-`gitops`'s verify check and Kyverno accept only those, so a product repository cannot sign something the platform
-trusts by itself. Artifacts _Flux_ verifies (`gitops/<cluster>`, platform sets) are the exception: they are
-signed in a job defined in the publishing repository itself (`gitops/.github/workflows/publish.yaml`,
-`platform-components/.github/workflows/release.yaml`, both `@refs/heads/main`), because Flux matches
-only the certificate subject and a reusable workflow would put `github-workflows` there, letting a
-workflow on any branch produce an accepted artifact; there is no reusable workflow for those two. For app
-artifacts the logic lives here for the same reason it is
-called pinned (Renovate bumps the SHA): release logic stays out of the product repository.
+**These workflows are the trust anchor for app artifacts.** The signing identity of every image and
+manifest set is one of them (`.../github-workflows/.github/workflows/<name>.yaml@<ref>`, with the
+source repository and tag in the certificate). `gitops`'s verify check and Kyverno accept only those,
+so a product repository cannot sign something the platform trusts by itself.
+
+**Artifacts Flux verifies are signed elsewhere.** The `gitops/<cluster>` artifacts and the platform
+sets are signed in a job of the publishing repository itself (`gitops/.github/workflows/publish.yaml`,
+`platform-components/.github/workflows/release.yaml`, both `@refs/heads/main`). Flux matches only
+the certificate subject, and a reusable workflow would put `github-workflows` there, letting a
+workflow on any branch of the caller produce an accepted artifact. So there is no reusable workflow
+for those two.
 
 | Workflow              | Called by                                             | Does                                                                                                                                       |
 | --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
