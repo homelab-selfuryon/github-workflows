@@ -17,15 +17,15 @@ the certificate subject, and a reusable workflow would put `github-workflows` th
 workflow on any branch of the caller produce an accepted artifact. So there is no reusable workflow
 for those two.
 
-| Workflow              | Called by                                             | Does                                                                                                                                       |
-| --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `rust-ci.yaml`        | app, PR and main                                      | `devenv test`, `cue vet ./deploy`                                                                                                          |
-| `app-preview.yaml`    | app, PR (same repository only)                        | image `pr-<n>-<sha7>`, `manifests:pr-<n>`, both cosign signed                                                                              |
-| `app-release.yaml`    | app, tag `v*`, environment `staging`                  | image (buildx, SBOM + provenance), `manifests:<version>` (staging + prod), signed, PR to `gitops` `staging.json` with auto-merge           |
-| `app-promote.yaml`    | app, `workflow_dispatch` on a tag, environment `prod` | tag on `main`, resolve and verify `manifests:<tag>`, PR to `gitops` `prod.json` (team approves)                                            |
-| `release-please.yaml` | app, main                                             | release PR and tag, token from octo-sts                                                                                                    |
-| `devenv-update.yaml`  | any repository, weekly                                | `devenv update` as a PR with auto-merge (merges when the checks pass; `auto-merge: false` to opt out; replaces Renovate for `devenv.lock`) |
-| `lint-workflows.yaml` | everyone                                              | zizmor, actionlint                                                                                                                         |
+| Workflow              | Called by                                             | Does                                                                                                                                                                               |
+| --------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rust-ci.yaml`        | app, PR and main                                      | `devenv test`, `cue vet ./deploy`                                                                                                                                                  |
+| `app-preview.yaml`    | app, PR (same repository only)                        | image `pr-<n>-<sha7>`, `manifests:pr-<n>`, both cosign signed                                                                                                                      |
+| `app-release.yaml`    | app, tag `v*`, environment `staging`                  | image (buildx, SBOM + provenance, Grype scan), `manifests:<version>` (staging + prod), signed, `vuln` and `slsaprovenance` attested, PR to `gitops` `staging.json` with auto-merge |
+| `app-promote.yaml`    | app, `workflow_dispatch` on a tag, environment `prod` | tag on `main`, resolve and verify `manifests:<tag>`, PR to `gitops` `prod.json` (team approves)                                                                                    |
+| `release-please.yaml` | app, main                                             | release PR and tag, token from octo-sts                                                                                                                                            |
+| `devenv-update.yaml`  | any repository, weekly                                | `devenv update` as a PR with auto-merge (merges when the checks pass; `auto-merge: false` to opt out; replaces Renovate for `devenv.lock`)                                         |
+| `lint-workflows.yaml` | everyone                                              | zizmor, actionlint                                                                                                                                                                 |
 
 Contracts (names, artifacts, identities, the commands called in each repository):
 `meta/delivery.md`.
@@ -76,9 +76,12 @@ Per-workflow permissions are listed at the top of each file. An app repository n
   them. Docker (buildx) comes from the runner and `docker/setup-buildx-action`.
 - **Images** are built from the caller's `Containerfile` with `docker/build-push-action`
   (`provenance: mode=max`, `sbom: true`), pushed by tag, and the digest of the resulting image
-  index is cosign signed. SBOM and provenance live in that index, so the signature covers them;
-  `actions/attest-build-provenance` is not used because it would add a second, unverified statement
-  of the same build by the same job.
+  index is cosign signed. SBOM and provenance live in that index, so the signature covers them.
+- **Release images are scanned and attested.** Grype (`anchore/scan-action`) scans the image before
+  the signature and stops the release on a critical vulnerability with a fix. Then cosign attests
+  the scan (`--type vuln`) and buildx's provenance (`--type slsaprovenance`) with the same identity;
+  Kyverno requires both in staging and prod. `actions/attest-build-provenance` is not used: its
+  GitHub-signed statement would carry an identity nothing checks.
 - OCI manifest artifacts are one deterministic `tar.gz` layer of media type
   `application/vnd.oci.image.layer.v1.tar+gzip`, pushed with `oras`, signed by digest with keyless cosign.
 - Cross-repository PRs use short-lived octo-sts tokens (scope `homelab-selfuryon/gitops`, identities
