@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/homelab-selfuryon/github-workflows/compare/v1.1.2...v1.2.0) (2026-12-02)
+
+
+### Features
+
+* add render-diff workflow ([#33](https://github.com/homelab-selfuryon/github-workflows/issues/33)) ([e64658c](https://github.com/homelab-selfuryon/github-workflows/commit/e64658ccc45da478136f7fcb717b668374aac1a1))
+* **app-release:** scan the image and attest scan and provenance ([#32](https://github.com/homelab-selfuryon/github-workflows/issues/32)) ([baee939](https://github.com/homelab-selfuryon/github-workflows/commit/baee9399dec98823a953e90bf564d95818349ed9))
+
 ## [1.1.2](https://github.com/homelab-selfuryon/github-workflows/compare/v1.1.1...v1.1.2) (2026-11-27)
 
 
