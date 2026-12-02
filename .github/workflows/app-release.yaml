@@ -3,14 +3,15 @@ name: App release
 # Reusable: releases an app from a `v*` tag and moves staging in gitops.
 #
 #   image     ghcr.io/homelab-selfuryon/<app>:<version>  (from the Containerfile; buildx SBOM and
-#             provenance (mode=max); cosign signed)
+#             provenance (mode=max); scanned with Grype; cosign signed and attested)
 #   manifests ghcr.io/homelab-selfuryon/<app>/manifests:<version>  (staging/ and prod/ renders, cosign signed)
 #   PR        gitops: apps/<team>/<app>/staging.json -> {version, digest}, auto-merge enabled
 #
-# SBOM and provenance are the buildx attestations inside the image index; the cosign signature of
-# the index digest covers them, with this workflow's identity. actions/attest-build-provenance is not
-# used: it would add a second, GitHub-signed provenance statement of the same build, made by the same
-# job, that nothing in the delivery chain verifies.
+# The image is scanned before it is signed: a critical vulnerability with a fix available stops the
+# release. Then two cosign attestations with this workflow's identity, both required by Kyverno in
+# staging and prod: `vuln` (the Grype report) and `slsaprovenance` (buildx's provenance out of the
+# index). actions/attest-build-provenance is not used: a GitHub-signed statement of the same build
+# would carry an identity that nothing in the delivery chain checks.
 #
 # The job runs in the GitHub Environment `staging` of the calling repository (deployment rule:
 # tags `v*` only). The environment is part of the OIDC subject, which is what octo-sts checks
@@ -95,6 +96,18 @@ jobs:
           provenance: mode=max
           sbom: true
 
+      # Before the signature: an image with a known critical vulnerability that has a fix is never
+      # signed, so it can run nowhere.
+      - name: Scan the image
+        id: scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ env.REGISTRY }}/${{ env.APP }}@${{ steps.build.outputs.digest }}
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: json
+
       - name: Sign the image
         run: |
           set -euo pipefail
@@ -103,6 +116,28 @@ jobs:
           echo "IMAGE_DIGEST=${DIGEST}" >> "$GITHUB_ENV"
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
+
+      # Two in-toto attestations, signed with this workflow's identity like the image; Kyverno
+      # requires both in staging and prod (policy tenant-image-signatures):
+      # - vuln: the scan above passed (cosign's vuln predicate around grype's report);
+      # - slsaprovenance: buildx's provenance of this build, out of the image index.
+      - name: Attest the scan and the provenance
+        run: |
+          set -euo pipefail
+          ref="${REGISTRY}/${APP}@${IMAGE_DIGEST}"
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          jq --arg now "$now" '{
+            invocation: {parameters: null, uri: "", event_id: "", "builder.id": ""},
+            scanner: {uri: "pkg:github/anchore/grype", version: .descriptor.version, db: {uri: "", version: ""}, result: .},
+            metadata: {scanStartedOn: $now, scanFinishedOn: $now}
+          }' "$REPORT" >"$RUNNER_TEMP/vuln.json"
+          cosign attest --yes --type vuln --predicate "$RUNNER_TEMP/vuln.json" "$ref"
+          docker buildx imagetools inspect "$ref" --format '{{ json .Provenance }}' |
+            jq 'if has("SLSA") then .SLSA else (to_entries[0].value.SLSA) end' >"$RUNNER_TEMP/provenance.json"
+          [[ $(jq -r '.buildType // empty' "$RUNNER_TEMP/provenance.json") != "" ]]
+          cosign attest --yes --type slsaprovenance --predicate "$RUNNER_TEMP/provenance.json" "$ref"
+        env:
+          REPORT: ${{ steps.scan.outputs.json }}
 
       - name: Render staging and prod
         run: |
