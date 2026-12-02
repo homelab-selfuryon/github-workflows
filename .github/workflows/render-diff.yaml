@@ -1,0 +1,97 @@
+name: Render diff
+
+# Reusable: renders the app's manifests for staging and prod at the pull request's base and at its
+# head, with the same dummy image, and shows the difference in the job summary. Each side resolves
+# its own platform-kit version (cue.mod), so a platform-kit bump shows what it changes in this app.
+#
+# On a Renovate pull request the job fails when the render changes: Renovate merges platform-kit
+# updates itself only when every check is green (the preset sets platformAutomerge: false for
+# them), so a changed render waits for a person, who reads the diff and merges. Other pull requests
+# only get the diff. Call it as its own job, outside the required final-check.
+#
+# Caller permissions: contents: read, packages: read.
+
+on:
+  workflow_call: {}
+
+permissions: {}
+
+env:
+  DEVENV_VERSION: v2.4.0
+  CUE_REGISTRY: 'inline:moduleRegistries: "github.com/homelab-selfuryon": {registry: "ghcr.io/homelab-selfuryon/cue", stripPrefix: true}'
+
+jobs:
+  diff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: devenv # read-only: the public devenv cache, no auth token
+      - name: Install devenv
+        run: |
+          nix profile install --accept-flake-config --profile "$RUNNER_TEMP/devenv" "github:cachix/devenv/${DEVENV_VERSION}#devenv"
+          echo "$RUNNER_TEMP/devenv/bin" >> "$GITHUB_PATH"
+
+      # cue reads ~/.docker/config.json: platform-kit comes from GHCR.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Render base and head
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RENOVATE: ${{ github.event.pull_request.user.login == 'renovate[bot]' }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          out="$RUNNER_TEMP/render"
+          mkdir -p "$out"
+          # Both sides with the head's cue (one devenv shell); each resolves its own cue.mod.
+          cat >"$RUNNER_TEMP/render.sh" <<'SH'
+          set -euo pipefail
+          for side in head base; do
+            dir=$PWD; [[ $side == base ]] && dir=$RUNNER_TEMP/base
+            for env in staging prod; do
+              printf "package deploy\n\ncontext: {\n\tenv:     \"%s\"\n\timage:   \"ghcr.io/homelab-selfuryon/example@sha256:%064d\"\n\tversion: \"v0.0.0\"\n}\n" "$env" 0 \
+                >"$dir/deploy/context_gen.cue"
+              (cd "$dir" && cue export ./deploy -e manifestsYAML --out text) >"$RUNNER_TEMP/render/$side-$env.yaml" \
+                || echo "(does not render)" >"$RUNNER_TEMP/render/$side-$env.yaml"
+              rm "$dir/deploy/context_gen.cue"
+            done
+          done
+          SH
+          devenv shell -- bash "$RUNNER_TEMP/render.sh"
+          changed=false
+          {
+            echo "### Render of this pull request against its base"
+            for env in staging prod; do
+              if d=$(diff -u --label "$env (base)" --label "$env (this PR)" "$out/base-$env.yaml" "$out/head-$env.yaml"); then
+                echo "- \`$env\`: unchanged"
+              else
+                changed=true
+                # shellcheck disable=SC2016 # Markdown backticks, not an expansion
+                printf -- '- `%s`: changed\n\n```diff\n%s\n```\n' "$env" "$d"
+              fi
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+          if grep -qx '(does not render)' "$out/head-staging.yaml" "$out/head-prod.yaml"; then
+            echo "::error::deploy/ does not render at this pull request's head"
+            exit 1
+          fi
+          if [[ $changed == true && $RENOVATE == true ]]; then
+            echo "::error::the update changes what this app deploys (diff in the job summary): Renovate leaves it to a person"
+            exit 1
+          fi
