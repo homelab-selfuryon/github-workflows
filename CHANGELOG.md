@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/homelab-selfuryon/github-workflows/compare/v1.2.0...v1.2.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **app-release:** attest SLSA v1 provenance ([#36](https://github.com/homelab-selfuryon/github-workflows/issues/36)) ([a069290](https://github.com/homelab-selfuryon/github-workflows/commit/a069290c3addee7da73d03c2e2d84d732357f451))
+
 ## [1.2.0](https://github.com/homelab-selfuryon/github-workflows/compare/v1.1.2...v1.2.0) (2026-12-02)
 
 
