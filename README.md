@@ -17,16 +17,16 @@ the certificate subject, and a reusable workflow would put `github-workflows` th
 workflow on any branch of the caller produce an accepted artifact. So there is no reusable workflow
 for those two.
 
-| Workflow              | Called by                                             | Does                                                                                                                                                                               |
-| --------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rust-ci.yaml`        | app, PR and main                                      | `devenv test`, `cue vet ./deploy`                                                                                                                                                  |
-| `render-diff.yaml`    | app, PR (its own job, not in `final-check`)           | renders staging and prod at the PR's base and head, diff in the job summary; fails a Renovate PR whose render changes, so Renovate leaves it to a person                           |
-| `app-preview.yaml`    | app, PR (same repository only)                        | image `pr-<n>-<sha7>`, `manifests:pr-<n>`, both cosign signed                                                                                                                      |
-| `app-release.yaml`    | app, tag `v*`, environment `staging`                  | image (buildx, SBOM + provenance, Grype scan), `manifests:<version>` (staging + prod), signed, `vuln` and `slsaprovenance` attested, PR to `gitops` `staging.json` with auto-merge |
-| `app-promote.yaml`    | app, `workflow_dispatch` on a tag, environment `prod` | tag on `main`, resolve and verify `manifests:<tag>`, PR to `gitops` `prod.json` (team approves)                                                                                    |
-| `release-please.yaml` | app, main                                             | release PR and tag, token from octo-sts                                                                                                                                            |
-| `devenv-update.yaml`  | any repository, weekly                                | `devenv update` as a PR with auto-merge (merges when the checks pass; `auto-merge: false` to opt out; replaces Renovate for `devenv.lock`)                                         |
-| `lint-workflows.yaml` | everyone                                              | zizmor, actionlint                                                                                                                                                                 |
+| Workflow              | Called by                                             | Does                                                                                                                                                                                |
+| --------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rust-ci.yaml`        | app, PR and main                                      | `devenv test`, `cue vet ./deploy`                                                                                                                                                   |
+| `render-diff.yaml`    | app, PR (its own job, not in `final-check`)           | renders staging and prod at the PR's base and head, diff in the job summary; fails a Renovate PR whose render changes, so Renovate leaves it to a person                            |
+| `app-preview.yaml`    | app, PR (same repository only)                        | image `pr-<n>-<sha7>`, `manifests:pr-<n>`, both cosign signed                                                                                                                       |
+| `app-release.yaml`    | app, tag `v*`, environment `staging`                  | image (buildx, SBOM + provenance, Grype scan), `manifests:<version>` (staging + prod), signed, `vuln` and `slsaprovenance1` attested, PR to `gitops` `staging.json` with auto-merge |
+| `app-promote.yaml`    | app, `workflow_dispatch` on a tag, environment `prod` | tag on `main`, resolve and verify `manifests:<tag>`, PR to `gitops` `prod.json` (team approves)                                                                                     |
+| `release-please.yaml` | app, main                                             | release PR and tag, token from octo-sts                                                                                                                                             |
+| `devenv-update.yaml`  | any repository, weekly                                | `devenv update` as a PR with auto-merge (merges when the checks pass; `auto-merge: false` to opt out; replaces Renovate for `devenv.lock`)                                          |
+| `lint-workflows.yaml` | everyone                                              | zizmor, actionlint                                                                                                                                                                  |
 
 Contracts (names, artifacts, identities, the commands called in each repository):
 `meta/delivery.md`.
@@ -76,11 +76,11 @@ Per-workflow permissions are listed at the top of each file. An app repository n
   official setup actions (`sigstore/cosign-installer`, `oras-project/setup-oras`), so Renovate bumps
   them. Docker (buildx) comes from the runner and `docker/setup-buildx-action`.
 - **Images** are built from the caller's `Containerfile` with `docker/build-push-action`
-  (`provenance: mode=max`, `sbom: true`), pushed by tag, and the digest of the resulting image
+  (`provenance: mode=max,version=v1`, `sbom: true`), pushed by tag, and the digest of the resulting image
   index is cosign signed. SBOM and provenance live in that index, so the signature covers them.
 - **Release images are scanned and attested.** Grype (`anchore/scan-action`) scans the image before
   the signature and stops the release on a critical vulnerability with a fix. Then cosign attests
-  the scan (`--type vuln`) and buildx's provenance (`--type slsaprovenance`) with the same identity;
+  the scan (`--type vuln`) and buildx's SLSA v1 provenance (`--type slsaprovenance1`) with the same identity;
   Kyverno requires both in staging and prod. `actions/attest-build-provenance` is not used: its
   GitHub-signed statement would carry an identity nothing checks.
 - OCI manifest artifacts are one deterministic `tar.gz` layer of media type
