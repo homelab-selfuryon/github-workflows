@@ -5,7 +5,7 @@ name: App release
 #   image     ghcr.io/homelab-selfuryon/<app>:<version>  (from the Containerfile; buildx SBOM and
 #             provenance (mode=max, SLSA v1); scanned with Grype; cosign signed and attested)
 #   manifests ghcr.io/homelab-selfuryon/<app>/manifests:<version>  (staging/ and prod/ renders, cosign signed)
-#   PR        gitops: apps/<team>/<app>/staging.json -> {version, digest, artifact, git}, auto-merge enabled
+#   PR        gitops: apps/<team>/<app>/staging.json -> {artifact, version, digest, git}, auto-merge enabled
 #
 # The image is scanned before it is signed: a critical vulnerability with a fix available stops the
 # release. Then two cosign attestations with this workflow's identity, both required by Kyverno in
@@ -208,7 +208,7 @@ jobs:
           [[ -n "$previous" ]] && changes="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${previous}...${VERSION}"
           jq -n --arg version "$VERSION" --arg digest "$MANIFESTS_DIGEST" --arg artifact "${REGISTRY}/${APP}/manifests" \
             --arg repo "$GITHUB_REPOSITORY" --arg commit "$GITHUB_SHA" --arg changes "$changes" \
-            '{version: $version, digest: $digest, artifact: $artifact,
+            '{artifact: $artifact, version: $version, digest: $digest,
               git: ({repo: $repo, commit: $commit} + (if $changes == "" then {} else {changes: $changes} end))}' > "$file"
           echo "BODY_FILE=$RUNNER_TEMP/pr-body.md" >> "$GITHUB_ENV"
           {

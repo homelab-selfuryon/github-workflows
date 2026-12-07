@@ -131,7 +131,7 @@ jobs:
           [[ -n "$previous" ]] && changes="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${previous}...${VERSION}"
           jq -n --arg version "$VERSION" --arg digest "$MANIFESTS_DIGEST" --arg artifact "${REGISTRY}/${APP}/manifests" \
             --arg repo "$GITHUB_REPOSITORY" --arg commit "$GITHUB_SHA" --arg changes "$changes" \
-            '{version: $version, digest: $digest, artifact: $artifact,
+            '{artifact: $artifact, version: $version, digest: $digest,
               git: ({repo: $repo, commit: $commit} + (if $changes == "" then {} else {changes: $changes} end))}' > "$file"
           echo "BODY_FILE=$RUNNER_TEMP/pr-body.md" >> "$GITHUB_ENV"
           {
