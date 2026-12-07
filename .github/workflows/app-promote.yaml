@@ -122,7 +122,17 @@ jobs:
             staging_version=$(jq -r '.version // "none"' "$dir/staging.json")
             staging_digest=$(jq -r '.digest // "none"' "$dir/staging.json")
           fi
-          jq -n --arg version "$VERSION" --arg digest "$MANIFESTS_DIGEST" '{version: $version, digest: $digest}' > "$dir/prod.json"
+          file="$dir/prod.json"
+          [[ -f "$file" ]] || echo "{}" > "$file"
+          # The version this file replaces: the compare link and the list of changes start there.
+          previous=$(jq -r '.version // empty' "$file")
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ && "$previous" != "$VERSION" ]] || previous=""
+          changes=""
+          [[ -n "$previous" ]] && changes="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${previous}...${VERSION}"
+          jq -n --arg version "$VERSION" --arg digest "$MANIFESTS_DIGEST" --arg artifact "${REGISTRY}/${APP}/manifests" \
+            --arg repo "$GITHUB_REPOSITORY" --arg commit "$GITHUB_SHA" --arg changes "$changes" \
+            '{artifact: $artifact, version: $version, digest: $digest,
+              git: ({repo: $repo, commit: $commit} + (if $changes == "" then {} else {changes: $changes} end))}' > "$file"
           echo "BODY_FILE=$RUNNER_TEMP/pr-body.md" >> "$GITHUB_ENV"
           {
             echo "Promote \`${APP}\` \`${VERSION}\` to prod."
@@ -134,10 +144,16 @@ jobs:
               echo "> This digest is not what staging runs today."
             fi
             echo "- release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${VERSION}"
+            if [[ -n "$changes" ]]; then
+              echo "- changes since \`${previous}\`: ${changes}"
+              gh api "repos/${GITHUB_REPOSITORY}/compare/${previous}...${VERSION}" \
+                --jq '.commits | reverse | .[:50][] | "  - \(.commit.message | split("\n")[0]) (\(.sha[:7]))"'
+            fi
             echo "- workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > "$RUNNER_TEMP/pr-body.md"
         env:
           VERSION: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }} # read the app's commits for the list of changes
 
       - name: Open the PR
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
