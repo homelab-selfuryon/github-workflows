@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/homelab-selfuryon/github-workflows/compare/v1.2.1...v1.3.0) (2026-12-07)
+
+
+### Features
+
+* **app-release, app-promote:** name the artifact and the source commit in version files ([#40](https://github.com/homelab-selfuryon/github-workflows/issues/40)) ([bd8ce2f](https://github.com/homelab-selfuryon/github-workflows/commit/bd8ce2f1eedeb3f7c15eff64e12bab96e5f6ecda))
+
 ## [1.2.1](https://github.com/homelab-selfuryon/github-workflows/compare/v1.2.0...v1.2.1) (2026-12-03)
 
 
