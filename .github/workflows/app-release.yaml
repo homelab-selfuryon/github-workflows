@@ -5,7 +5,7 @@ name: App release
 #   image     ghcr.io/homelab-selfuryon/<app>:<version>  (from the Containerfile; buildx SBOM and
 #             provenance (mode=max, SLSA v1); scanned with Grype; cosign signed and attested)
 #   manifests ghcr.io/homelab-selfuryon/<app>/manifests:<version>  (staging/ and prod/ renders, cosign signed)
-#   PR        gitops: apps/<team>/<app>/staging.json -> {version, digest}, auto-merge enabled
+#   PR        gitops: apps/<team>/<app>/staging.json -> {version, digest, artifact, git}, auto-merge enabled
 #
 # The image is scanned before it is signed: a critical vulnerability with a fix available stops the
 # release. Then two cosign attestations with this workflow's identity, both required by Kyverno in
@@ -200,7 +200,16 @@ jobs:
           set -euo pipefail
           file="gitops/apps/${TEAM}/${APP}/staging.json"
           [[ -d "gitops/apps/${TEAM}/${APP}" ]] || { echo "::error::${APP} is not in gitops (apps/${TEAM}/${APP}): add it in the catalog repository"; exit 1; }
-          jq -n --arg version "$VERSION" --arg digest "$MANIFESTS_DIGEST" '{version: $version, digest: $digest}' > "$file"
+          [[ -f "$file" ]] || echo "{}" > "$file"
+          # The version this file replaces: the compare link and the list of changes start there.
+          previous=$(jq -r '.version // empty' "$file")
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ && "$previous" != "$VERSION" ]] || previous=""
+          changes=""
+          [[ -n "$previous" ]] && changes="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${previous}...${VERSION}"
+          jq -n --arg version "$VERSION" --arg digest "$MANIFESTS_DIGEST" --arg artifact "${REGISTRY}/${APP}/manifests" \
+            --arg repo "$GITHUB_REPOSITORY" --arg commit "$GITHUB_SHA" --arg changes "$changes" \
+            '{version: $version, digest: $digest, artifact: $artifact,
+              git: ({repo: $repo, commit: $commit} + (if $changes == "" then {} else {changes: $changes} end))}' > "$file"
           echo "BODY_FILE=$RUNNER_TEMP/pr-body.md" >> "$GITHUB_ENV"
           {
             echo "Release \`${VERSION}\` of \`${APP}\` to staging."
@@ -208,10 +217,16 @@ jobs:
             echo "- manifests: \`${REGISTRY}/${APP}/manifests@${MANIFESTS_DIGEST}\`"
             echo "- image: \`${REGISTRY}/${APP}@${IMAGE_DIGEST}\`"
             echo "- source: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${VERSION}"
+            if [[ -n "$changes" ]]; then
+              echo "- changes since \`${previous}\`: ${changes}"
+              gh api "repos/${GITHUB_REPOSITORY}/compare/${previous}...${VERSION}" \
+                --jq '.commits | reverse | .[:50][] | "  - \(.commit.message | split("\n")[0]) (\(.sha[:7]))"'
+            fi
             echo "- workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > "$RUNNER_TEMP/pr-body.md"
         env:
           VERSION: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }} # read the app's commits for the list of changes
 
       - name: Open the PR
         id: pr
