@@ -12,7 +12,7 @@ on:
 permissions: {}
 
 env:
-  DEVENV_VERSION: v2.4.0
+  DEVENV_VERSION: v2.5.0
   CUE_REGISTRY: 'inline:moduleRegistries: "github.com/homelab-selfuryon": {registry: "ghcr.io/homelab-selfuryon/cue", stripPrefix: true}'
 
 jobs:
